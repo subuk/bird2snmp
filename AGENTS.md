@@ -10,7 +10,7 @@
 - `parse.go` parses router ID, hostname, BGP state, local/remote AS, scoped neighbor address, remote router ID, negotiated timers, session timestamp, and IPv4 channel route counts.
 - `list_handler.go` and `util.go` implement AgentX `Get` and `GetNext` with numeric OID comparison and binary search over the sorted snapshot.
 - `errors.go` defines typed wrappers for BIRD, SNMP, and parsing errors. The current call paths use their own error handling.
-- `README.md` describes deployment, including an Entware example. `bird.conf` and `snmpd.conf` are sample configurations. The repository includes BGP4-MIB, CISCO-BGP4-MIB, and CISCO-SMI. Dependencies for BIRD I/O, AgentX, and CLI parsing are checked in under `vendor/`.
+- `README.md` describes deployment, including an Entware example. `bird.conf` and `snmpd.conf` are sample configurations. The repository includes BGP4-MIB. The README links to Cisco's modules for use on the monitoring host. Dependencies for BIRD I/O, AgentX, and CLI parsing are checked in under `vendor/`.
 
 ## Build and verify
 

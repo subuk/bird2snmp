@@ -35,7 +35,14 @@ A lightweight SNMP AgentX implementation for monitoring BIRD routing daemon thro
 | `cbgpPeer2RemoteIdentifier` | Remote BGP router ID, or `0.0.0.0` before OpenConfirm |
 | `cbgpPeer2HoldTime`, `cbgpPeer2KeepAlive` | Negotiated intervals in seconds, zero until available |
 
-The repository includes [CISCO-BGP4-MIB.my](CISCO-BGP4-MIB.my) and its Cisco dependency [CISCO-SMI.my](CISCO-SMI.my), copied from Cisco's public repository. [BGP MIB source](https://github.com/cisco/cisco-mibs/blob/36da86151bef7492bb5c7032ccd22dbf2042ad25/v2/CISCO-BGP4-MIB.my) · [SMI source](https://github.com/cisco/cisco-mibs/blob/36da86151bef7492bb5c7032ccd22dbf2042ad25/v2/CISCO-SMI.my)
+For symbolic SNMP names, download the two modules from Cisco on the monitoring host. [CISCO-BGP4-MIB.my](https://raw.githubusercontent.com/cisco/cisco-mibs/36da86151bef7492bb5c7032ccd22dbf2042ad25/v2/CISCO-BGP4-MIB.my) · [CISCO-SMI.my](https://raw.githubusercontent.com/cisco/cisco-mibs/36da86151bef7492bb5c7032ccd22dbf2042ad25/v2/CISCO-SMI.my)
+
+```bash
+cisco_source=https://raw.githubusercontent.com/cisco/cisco-mibs/36da86151bef7492bb5c7032ccd22dbf2042ad25/v2
+mkdir -p "$HOME/.snmp/mibs"
+curl -fsSL "$cisco_source/CISCO-BGP4-MIB.my" -o "$HOME/.snmp/mibs/CISCO-BGP4-MIB.my"
+curl -fsSL "$cisco_source/CISCO-SMI.my" -o "$HOME/.snmp/mibs/CISCO-SMI.my"
+```
 
 ## 🚀 Installation
 
@@ -109,13 +116,13 @@ BGP4-MIB::bgpPeerState.169.254.153.78 = INTEGER: established(6)
 From the repository directory, walk the Cisco state column by name or by numeric OID.
 
 ```bash
-snmpwalk -M +. -m CISCO-BGP4-MIB -v2c -c public myhost.example.com CISCO-BGP4-MIB::cbgpPeer2State
+snmpwalk -M "+.:$HOME/.snmp/mibs" -m CISCO-BGP4-MIB -v2c -c public myhost.example.com CISCO-BGP4-MIB::cbgpPeer2State
 snmpwalk -On -v2c -c public myhost.example.com .1.3.6.1.4.1.9.9.187.1.2.5.1.3
 ```
 
 ### Prometheus
 
-Add the bundled MIBs to the `snmp_exporter` generator's MIB directory. Add a module that walks `CISCO-BGP4-MIB::cbgpPeer2Table`, regenerate `snmp.yml`, and select that module in the scrape job. Query `cbgpPeer2State` to see one value per peer.
+Copy the downloaded Cisco modules and this repository's `BGP4-MIB.mib` into the `snmp_exporter` generator's MIB directory. Add a module that walks `CISCO-BGP4-MIB::cbgpPeer2Table`, regenerate `snmp.yml`, and select that module in the scrape job. Query `cbgpPeer2State` to see one value per peer.
 
 `snmp_exporter` 0.31.0 renders a scoped address as hex. For example, `0x0414FE8000000000000000000000000000010000000C` means `fe80::1` on interface index 12. The following Prometheus scrape-job rules expose the address and zone as separate labels for these rows. The last eight hex digits encode the interface index.
 
