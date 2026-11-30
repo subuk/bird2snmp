@@ -139,13 +139,6 @@ xxx_gw1    BGP        ---        start  2024-10-13 09:25:06  Active        Socke
 
 `
 
-func mustParseTime(t time.Time, err error) time.Time {
-	if err != nil {
-		panic(err)
-	}
-	return t
-}
-
 func TestParseShowProtocolsAll(t *testing.T) {
 	type args struct {
 		in string
@@ -161,7 +154,7 @@ func TestParseShowProtocolsAll(t *testing.T) {
 				Table:           "",
 				Up:              true,
 				State:           "Established",
-				Since:           mustParseTime(time.Parse(time.DateTime, "2024-10-12 20:41:14")),
+				Since:           time.Date(2024, time.October, 12, 20, 41, 14, 0, time.Local),
 				NeighborAddress: net.IPv4(192, 168, 32, 1),
 				LocalAs:         64846,
 				Channels: map[string]ProtocolBGPChannel{
@@ -173,7 +166,7 @@ func TestParseShowProtocolsAll(t *testing.T) {
 				Table:           "",
 				Up:              false,
 				State:           "Active",
-				Since:           mustParseTime(time.Parse(time.DateTime, "2024-10-13 09:25:06")),
+				Since:           time.Date(2024, time.October, 13, 9, 25, 6, 0, time.Local),
 				NeighborAddress: net.IPv4(192, 168, 32, 253),
 				LocalAs:         64846,
 				Channels:        map[string]ProtocolBGPChannel{},
