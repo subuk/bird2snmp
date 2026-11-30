@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/posteo/go-agentx"
 )
 
 var CLI struct {
@@ -24,20 +23,17 @@ func main() {
 	zone, offset := time.Now().Zone()
 	log.Printf("[DEBUG] local timezone is %s (%+.02fh)", zone, float32(offset)/60/60)
 
-	snmpclient, err := agentx.Dial("unix", CLI.SnmpMasterSock)
-	if err != nil {
-		log.Fatalf("Error connecting to SNMP master: %v", err)
-	}
-	snmpclient.Timeout = 1 * time.Minute
-	snmpclient.ReconnectInterval = 1 * time.Second
-
 	handler, err := NewBirdBGPHandler(CLI.BirdSock)
 	if err != nil {
 		log.Fatalf("Error initializing BGP handler: %v", err)
 	}
 
-	if err := handler.Register(CLI.SnmpPriority, snmpclient); err != nil {
+	if err := handler.bgp.register(CLI.SnmpMasterSock, CLI.SnmpPriority, oidBgp); err != nil {
 		log.Fatalf("Error registering SNMP handler: %v", err)
+	}
+
+	if err := handler.cisco.register(CLI.SnmpMasterSock, CLI.SnmpPriority, oidCbgpPeer2Table); err != nil {
+		log.Fatalf("Error registering Cisco BGP handler: %v", err)
 	}
 
 	log.Printf("[INFO] agentx started, waiting for requests")

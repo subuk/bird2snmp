@@ -1,18 +1,8 @@
 package main
 
 import (
-	"net"
-
 	"github.com/posteo/go-agentx/value"
 )
-
-func ipToOid(ip net.IP) []uint32 {
-	ret := []uint32{}
-	for _, x := range ip.To4() {
-		ret = append(ret, uint32(x))
-	}
-	return ret
-}
 
 // Compare returns an integer comparing two SNMP OIDs lexicographically.
 // The result will be :

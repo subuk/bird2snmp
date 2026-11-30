@@ -1,8 +1,8 @@
 package main
 
 import (
-	"math/big"
 	"net"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -92,8 +92,12 @@ type ProtocolBGPStatus struct {
 	Up              bool
 	Since           time.Time
 	State           string
-	NeighborAddress net.IP
-	LocalAs         int
+	NeighborAddress netip.Addr
+	LocalAs         uint32
+	RemoteAs        uint32
+	RemoteID        net.IP
+	HoldTime        int32
+	KeepAlive       int32
 	Channels        map[string]ProtocolBGPChannel
 }
 
@@ -114,14 +118,7 @@ func ParseShowProtocolsAll(in string) []ProtocolBGPStatus {
 		switch state {
 		case "new":
 			state = "parse_any_proto"
-			var items []string
-			for _, item := range strings.Split(line, " ") {
-				item = strings.TrimSpace(item)
-				if item == "" {
-					continue
-				}
-				items = append(items, strings.TrimSpace(item))
-			}
+			items := strings.Fields(line)
 			if len(items) < 6 {
 				continue
 			}
@@ -146,26 +143,33 @@ func ParseShowProtocolsAll(in string) []ProtocolBGPStatus {
 			}
 			continue
 		case "parse_bgp_proto":
-			if strings.HasPrefix(line, "  BGP state:") {
-				items := strings.Split(line, ":")
-				if len(items) > 1 {
-					proto.State = strings.TrimSpace(items[1])
+			key, field, _ := strings.Cut(line, ":")
+			field = strings.TrimSpace(field)
+			switch key {
+			case "  BGP state":
+				proto.State = field
+			case "    Neighbor address":
+				address, zone, _ := strings.Cut(field, "%")
+				addr, err := netip.ParseAddr(address)
+				if err == nil {
+					proto.NeighborAddress = addr.Unmap().WithZone(zone)
 				}
-			}
-			if strings.HasPrefix(line, "    Neighbor address:") {
-				items := strings.Split(line, ":")
-				if len(items) > 1 {
-					proto.NeighborAddress = net.ParseIP(strings.TrimSpace(items[1]))
+			case "    Local AS":
+				asn, err := strconv.ParseUint(field, 10, 32)
+				if err == nil {
+					proto.LocalAs = uint32(asn)
 				}
-			}
-			if strings.HasPrefix(line, "    Local AS:") {
-				items := strings.Split(line, ":")
-				if len(items) > 1 {
-					localAs, err := strconv.ParseInt(strings.TrimSpace(items[1]), 10, 32)
-					if err == nil {
-						proto.LocalAs = int(localAs)
-					}
+			case "    Neighbor AS":
+				asn, err := strconv.ParseUint(field, 10, 32)
+				if err == nil {
+					proto.RemoteAs = uint32(asn)
 				}
+			case "    Neighbor ID":
+				proto.RemoteID = net.ParseIP(field).To4()
+			case "    Hold timer":
+				proto.HoldTime = timerInterval(field)
+			case "    Keepalive timer":
+				proto.KeepAlive = timerInterval(field)
 			}
 
 			if strings.HasPrefix(line, "  Channel ") {
@@ -208,11 +212,17 @@ func ParseShowProtocolsAll(in string) []ProtocolBGPStatus {
 		protocols = append(protocols, *proto)
 	}
 	sort.Slice(protocols, func(i int, j int) bool {
-		ia := big.NewInt(0)
-		ia.SetBytes(protocols[i].NeighborAddress.To16())
-		ja := big.NewInt(0)
-		ja.SetBytes(protocols[j].NeighborAddress.To16())
-		return ia.Cmp(ja) == -1
+		return protocols[i].NeighborAddress.Less(protocols[j].NeighborAddress)
 	})
 	return protocols
+}
+
+// BIRD prints the remaining time followed by the negotiated interval.
+func timerInterval(field string) int32 {
+	_, interval, _ := strings.Cut(field, "/")
+	seconds, err := strconv.ParseUint(interval, 10, 16)
+	if err != nil {
+		return 0
+	}
+	return int32(seconds)
 }

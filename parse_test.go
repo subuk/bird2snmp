@@ -2,6 +2,7 @@ package main
 
 import (
 	"net"
+	"net/netip"
 	"reflect"
 	"testing"
 	"time"
@@ -155,7 +156,11 @@ func TestParseShowProtocolsAll(t *testing.T) {
 				Up:              true,
 				State:           "Established",
 				Since:           time.Date(2024, time.October, 12, 20, 41, 14, 0, time.Local),
-				NeighborAddress: net.IPv4(192, 168, 32, 1),
+				NeighborAddress: netip.MustParseAddr("192.168.32.1"),
+				RemoteAs:        64846,
+				RemoteID:        net.IP{192, 168, 32, 1},
+				HoldTime:        15,
+				KeepAlive:       5,
 				LocalAs:         64846,
 				Channels: map[string]ProtocolBGPChannel{
 					"ipv4": {Name: "ipv4", Imported: 21, Exported: 0, Preferred: 21},
@@ -167,7 +172,8 @@ func TestParseShowProtocolsAll(t *testing.T) {
 				Up:              false,
 				State:           "Active",
 				Since:           time.Date(2024, time.October, 13, 9, 25, 6, 0, time.Local),
-				NeighborAddress: net.IPv4(192, 168, 32, 253),
+				NeighborAddress: netip.MustParseAddr("192.168.32.253"),
+				RemoteAs:        64846,
 				LocalAs:         64846,
 				Channels:        map[string]ProtocolBGPChannel{},
 			},

@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
-	"sync"
+	"log"
+	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/natesales/go-bird"
@@ -21,12 +23,14 @@ var (
 	oidBgpIdentifier             = value.OID{1, 3, 6, 1, 2, 1, 15, 4}
 )
 
-// 1.3.6.1.2.1.15
 type BirdBGPHandler struct {
 	bird  *bird.Daemon
-	birdT time.Time
-	mu    *sync.RWMutex
-	data  *ListHandler
+	bgp   subtree
+	cisco subtree
+}
+
+type subtree struct {
+	current atomic.Pointer[ListHandler]
 }
 
 func NewBirdBGPHandler(birdSocketPath string) (*BirdBGPHandler, error) {
@@ -35,7 +39,7 @@ func NewBirdBGPHandler(birdSocketPath string) (*BirdBGPHandler, error) {
 		return nil, fmt.Errorf("failed to connect bird: %w", err)
 	}
 	d.Read(nil)
-	handler := &BirdBGPHandler{bird: d, mu: &sync.RWMutex{}}
+	handler := &BirdBGPHandler{bird: d}
 	if err := handler.Refresh(); err != nil {
 		return nil, fmt.Errorf("failed to refresh bird stats: %w", err)
 	}
@@ -44,11 +48,14 @@ func NewBirdBGPHandler(birdSocketPath string) (*BirdBGPHandler, error) {
 
 var bgpStateToInt = map[string]int32{
 	"Established": 6,
+	"OpenConfirm": 5,
+	"OpenSent":    4,
 	"Active":      3,
 	"Connect":     2,
 	"Idle":        1,
 	"Down":        1,
 	"Passive":     1,
+	"Close":       1,
 }
 
 func (h *BirdBGPHandler) Refresh() error {
@@ -65,69 +72,87 @@ func (h *BirdBGPHandler) Refresh() error {
 	if err != nil {
 		return err
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	protocols := ParseShowProtocolsAll(protocolsAllString)
-	h.birdT = time.Now().UTC()
-	h.data = &ListHandler{}
+	bgp, cisco := buildSnapshots(status, ParseShowProtocolsAll(protocolsAllString), time.Now())
+	h.bgp.current.Store(bgp)
+	h.cisco.current.Store(cisco)
+	return nil
+}
 
-	var item *agentx.ListItem
-	item = h.data.Add(oidBgpVersion)
-	item.Type = pdu.VariableTypeOctetString
-	item.Value = "4"
-
-	item = h.data.Add(append(oidBgpLocalAs, 0))
-	item.Type = pdu.VariableTypeInteger
-	item.Value = int32(protocols[0].LocalAs)
-
-	for _, proto := range protocols {
-		item = h.data.Add(append(oidBgpPeerState, ipToOid(proto.NeighborAddress)...))
-		item.Type = pdu.VariableTypeInteger
-		item.Value = bgpStateToInt[proto.State]
+func buildSnapshots(status ShowStatus, peers []ProtocolBGPStatus, now time.Time) (*ListHandler, *ListHandler) {
+	bgp, cisco := &ListHandler{}, &ListHandler{}
+	bgp.set(oidBgpVersion, pdu.VariableTypeOctetString, "4")
+	if id := status.RouterId.To4(); id != nil {
+		bgp.set(append(oidBgpIdentifier, 0), pdu.VariableTypeIPAddress, id)
 	}
-	for _, proto := range protocols {
-		item = h.data.Add(append(oidBgpPeerRemoteAddr, ipToOid(proto.NeighborAddress)...))
-		item.Type = pdu.VariableTypeIPAddress
-		item.Value = proto.NeighborAddress.To4()
-	}
-	for _, proto := range protocols {
-		item = h.data.Add(append(oidBgpPeerFsmEstablishedTime, ipToOid(proto.NeighborAddress)...))
-		item.Type = pdu.VariableTypeGauge32
-		if proto.Up {
-			item.Value = uint32(time.Since(proto.Since).Seconds())
-		} else {
-			item.Value = uint32(0)
+
+	localASSet := false
+	seen := make(map[string]bool)
+	for _, peer := range peers {
+		index, err := ciscoPeerIndex(peer.NeighborAddress)
+		if err != nil {
+			log.Printf("skipping BGP peer %s: %v", peer.Name, err)
+			continue
+		}
+		key := index.String()
+		if seen[key] {
+			log.Printf("skipping duplicate BGP peer %s at %s", peer.Name, peer.NeighborAddress)
+			continue
+		}
+		seen[key] = true
+		if !localASSet && peer.LocalAs != 0 {
+			// The legacy scalar has a 16-bit range.
+			if peer.LocalAs <= 65535 {
+				bgp.set(append(oidBgpLocalAs, 0), pdu.VariableTypeInteger, int32(peer.LocalAs))
+			}
+			localASSet = true
+		}
+
+		state := bgpStateToInt[peer.State]
+		addCiscoPeer(cisco, index, peer, state)
+		if peer.NeighborAddress.Is4() {
+			ip := net.IP(peer.NeighborAddress.AsSlice())
+			suffix := index[2:]
+			if state != 0 {
+				bgp.set(append(oidBgpPeerState, suffix...), pdu.VariableTypeInteger, state)
+			}
+			bgp.set(append(oidBgpPeerRemoteAddr, suffix...), pdu.VariableTypeIPAddress, ip)
+			var uptime uint32
+			if peer.Up && !peer.Since.IsZero() && now.After(peer.Since) {
+				uptime = uint32(now.Sub(peer.Since) / time.Second)
+			}
+			bgp.set(append(oidBgpPeerFsmEstablishedTime, suffix...), pdu.VariableTypeGauge32, uptime)
 		}
 	}
-	item = h.data.Add(append(oidBgpIdentifier, 0))
-	item.Type = pdu.VariableTypeIPAddress
-	item.Value = status.RouterId.To4()
-	return nil
+	value.SortOIDs(bgp.oids)
+	value.SortOIDs(cisco.oids)
+	return bgp, cisco
 }
 
-func (h *BirdBGPHandler) Register(priority byte, client *agentx.Client) error {
-	session, err := client.Session()
+func (s *subtree) Get(oid value.OID) (value.OID, pdu.VariableType, interface{}, error) {
+	return s.current.Load().Get(oid)
+}
+
+func (s *subtree) GetNext(from value.OID, includeFrom bool, to value.OID) (value.OID, pdu.VariableType, interface{}, error) {
+	return s.current.Load().GetNext(from, includeFrom, to)
+}
+
+func (s *subtree) register(socket string, priority byte, root value.OID) error {
+	// This AgentX client tracks one registration per session. Give each
+	// subtree its own connection so it can also re-register independently.
+	client, err := agentx.Dial("unix", socket)
 	if err != nil {
-		return fmt.Errorf("failed to initialize agentx session: %w", err)
+		return err
 	}
-	session.Handler = h
-	if err := session.Register(priority, oidBgp); err != nil {
-		return fmt.Errorf("failed to register agentx session: %w", err)
+	client.Timeout = time.Minute
+	client.ReconnectInterval = time.Second
+	session, err := client.Session()
+	if err == nil {
+		session.Handler = s
+		err = session.Register(priority, root)
+	}
+	if err != nil {
+		client.Close()
+		return fmt.Errorf("register subtree %s: %w", root, err)
 	}
 	return nil
-}
-
-func (h *BirdBGPHandler) Get(oid value.OID) (value.OID, pdu.VariableType, interface{}, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.data.Get(oid)
-}
-
-func (h *BirdBGPHandler) GetNext(from value.OID, includeFrom bool, to value.OID) (value.OID, pdu.VariableType, interface{}, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	// log.Printf("[TRACE] request from=%v includeFrom=%v to=%v", from, includeFrom, to)
-	repOid, repType, repV, err := h.data.GetNext(from, includeFrom, to)
-	// log.Printf("[TRACE] response oid=%v type=%s value=%v err=%v", repOid, repType, repV, err)
-	return repOid, repType, repV, err
 }
