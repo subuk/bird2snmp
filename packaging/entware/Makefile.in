@@ -1,0 +1,38 @@
+include $(TOPDIR)/rules.mk
+
+PKG_NAME:=bird2snmp
+PKG_VERSION:=@VERSION@
+PKG_RELEASE:=1
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
+PKG_SOURCE_URL:=https://github.com/subuk/bird2snmp/releases/download/v$(PKG_VERSION)/
+PKG_HASH:=@SOURCE_HASH@
+PKG_MAINTAINER:=Matvey Kruglov <matvey@krglv.com>
+PKG_LICENSE:=MIT BSD-3-Clause LGPL-3.0-only
+PKG_LICENSE_FILES:=LICENSE NOTICE vendor/github.com/posteo/go-agentx/LICENSE
+
+include $(INCLUDE_DIR)/package.mk
+GO_BUILD_ARGS:=-mod=vendor
+include $(INCLUDE_DIR)/golang.mk
+
+define Package/bird2snmp
+  SECTION:=net
+  CATEGORY:=Network
+  TITLE:=BIRD 2 BGP monitoring over SNMP
+  URL:=https://github.com/subuk/bird2snmp
+  DEPENDS:=+bird2
+  EXTRA_DEPENDS:=snmpd
+endef
+
+define Package/bird2snmp/description
+  AgentX subagent that exports BIRD 2 IPv4 and IPv6 peer state to Net-SNMP.
+endef
+
+define Package/bird2snmp/conffiles
+/opt/etc/bird2snmp.conf
+endef
+
+define Package/bird2snmp/install
+	cd $(PKG_BUILD_DIR) && sh packaging/entware/install.sh $(PKG_INSTALL_DIR)/bin/bird2snmp $(1)
+endef
+
+$(eval $(call BuildPackage,bird2snmp))

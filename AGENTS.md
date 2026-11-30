@@ -5,12 +5,12 @@
 ## Code map
 
 - `main.go` parses flags with Kong, connects to the AgentX master, registers the handler, and calls `Refresh` on a ticker until SIGINT or SIGTERM. Defaults are `--bird-sock=/run/bird/bird.ctl`, `--bird-refresh-interval=3s`, `--snmp-master-sock=/var/agentx/master`, and `--snmp-priority=127`.
-- `birdhandler.go` opens the BIRD connection and loads the first snapshot before registration. Each refresh runs `show status` and `show protocols all`, then publishes a sorted, immutable snapshot per registered subtree. The legacy peer rows use IPv4 address octets as their OID index.
+- `birdhandler.go` loads the first snapshot before registration. Each refresh opens a fresh Unix connection via `bird_socket.go`, runs `show status` and `show protocols all`, then publishes a sorted, immutable snapshot per registered subtree. The legacy peer rows use IPv4 address octets as their OID index.
 - `cisco.go` implements the supported columns of `cbgpPeer2Table`. Its peer index uses the address type, length, and address octets, including a four-byte interface index for IPv6 link-local sessions.
 - `parse.go` parses router ID, hostname, BGP state, local/remote AS, scoped neighbor address, remote router ID, negotiated timers, session timestamp, and IPv4 channel route counts.
 - `list_handler.go` and `util.go` implement AgentX `Get` and `GetNext` with numeric OID comparison and binary search over the sorted snapshot.
 - `errors.go` defines typed wrappers for BIRD, SNMP, and parsing errors. The current call paths use their own error handling.
-- `README.md` describes deployment, including an Entware example. `bird.conf` and `snmpd.conf` are sample configurations. The repository includes BGP4-MIB. The README links to Cisco's modules for use on the monitoring host. Dependencies for BIRD I/O, AgentX, and CLI parsing are checked in under `vendor/`.
+- `README.md` describes deployment, including an Entware example. `bird.conf` and `snmpd.conf` are sample configurations. The README links to Cisco's BGP4-MIB and Cisco-specific modules for use on the monitoring host. Dependencies for AgentX and CLI parsing are checked in under `vendor/`.
 
 ## Build and verify
 

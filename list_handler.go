@@ -1,3 +1,7 @@
+// Adapted from github.com/posteo/go-agentx/list_handler.go.
+// Copyright 2018 The agentx authors. LGPLv3 with static-linking exception.
+// See vendor/github.com/posteo/go-agentx/LICENSE.
+
 package main
 
 import (

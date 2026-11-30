@@ -108,6 +108,10 @@ func TestNamedZone(t *testing.T) {
 func TestEmptyAndUnscopedPeers(t *testing.T) {
 	for _, peers := range [][]ProtocolBGPStatus{nil, {{NeighborAddress: netip.MustParseAddr("fe80::1")}}} {
 		bgp, cisco := buildSnapshots(ParseShowStatus(StatusInDefault), peers, time.Now())
+		_, typ, got, err := bgp.Get(value.MustParseOID("1.3.6.1.2.1.15.1.0"))
+		if err != nil || typ != pdu.VariableTypeOctetString || got != "\x10" {
+			t.Fatalf("bgpVersion.0 = %v, %v, %v", typ, got, err)
+		}
 		if len(bgp.oids) != 2 || len(cisco.oids) != 0 {
 			t.Fatalf("unexpected objects: %v, %v", bgp.oids, cisco.oids)
 		}

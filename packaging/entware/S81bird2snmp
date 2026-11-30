@@ -1,0 +1,6 @@
+#!/bin/sh
+PROCS=bird2snmp
+DESC=bird2snmp
+PATH=/opt/sbin:/opt/bin:/usr/sbin:/usr/bin:/sbin:/bin
+. /opt/etc/bird2snmp.conf
+. /opt/etc/init.d/rc.func

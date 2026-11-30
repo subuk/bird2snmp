@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/natesales/go-bird"
 	"github.com/posteo/go-agentx"
 	"github.com/posteo/go-agentx/pdu"
 	"github.com/posteo/go-agentx/value"
@@ -24,26 +23,13 @@ var (
 )
 
 type BirdBGPHandler struct {
-	bird  *bird.Daemon
-	bgp   subtree
-	cisco subtree
+	socket string
+	bgp    subtree
+	cisco  subtree
 }
 
 type subtree struct {
 	current atomic.Pointer[ListHandler]
-}
-
-func NewBirdBGPHandler(birdSocketPath string) (*BirdBGPHandler, error) {
-	d, err := bird.New(birdSocketPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to connect bird: %w", err)
-	}
-	d.Read(nil)
-	handler := &BirdBGPHandler{bird: d}
-	if err := handler.Refresh(); err != nil {
-		return nil, fmt.Errorf("failed to refresh bird stats: %w", err)
-	}
-	return handler, nil
 }
 
 var bgpStateToInt = map[string]int32{
@@ -60,19 +46,11 @@ var bgpStateToInt = map[string]int32{
 
 func (h *BirdBGPHandler) Refresh() error {
 
-	h.bird.Write("show status")
-	showStatusString, err := h.bird.ReadString()
+	status, protocols, err := readBirdSnapshot(h.socket)
 	if err != nil {
 		return err
 	}
-	status := ParseShowStatus(showStatusString)
-
-	h.bird.Write("show protocols all")
-	protocolsAllString, err := h.bird.ReadString()
-	if err != nil {
-		return err
-	}
-	bgp, cisco := buildSnapshots(status, ParseShowProtocolsAll(protocolsAllString), time.Now())
+	bgp, cisco := buildSnapshots(ParseShowStatus(status), ParseShowProtocolsAll(protocols), time.Now())
 	h.bgp.current.Store(bgp)
 	h.cisco.current.Store(cisco)
 	return nil
@@ -80,7 +58,8 @@ func (h *BirdBGPHandler) Refresh() error {
 
 func buildSnapshots(status ShowStatus, peers []ProtocolBGPStatus, now time.Time) (*ListHandler, *ListHandler) {
 	bgp, cisco := &ListHandler{}, &ListHandler{}
-	bgp.set(oidBgpVersion, pdu.VariableTypeOctetString, "4")
+	// BGP version 4 is bit 3, counted from the most significant bit.
+	bgp.set(append(oidBgpVersion, 0), pdu.VariableTypeOctetString, "\x10")
 	if id := status.RouterId.To4(); id != nil {
 		bgp.set(append(oidBgpIdentifier, 0), pdu.VariableTypeIPAddress, id)
 	}

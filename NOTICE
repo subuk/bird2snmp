@@ -1,0 +1,14 @@
+bird2snmp
+Copyright (c) 2024-2026 Matvey Kruglov
+Original bird2snmp code is distributed under the MIT license (LICENSE).
+
+The executable includes the following components:
+* Go runtime and standard library, BSD 3-Clause (licenses/Go-BSD.txt).
+* Kong, copyright (c) 2018 Alec Thomas, MIT (vendor/github.com/alecthomas/kong/COPYING).
+* go-agentx, copyright Canonical Ltd. and the agentx authors, LGPLv3 with
+  the static-linking exception in vendor/github.com/posteo/go-agentx/LICENSE.
+  list_handler.go is adapted from go-agentx under the same terms.
+
+The LGPL and its exception are included in the go-agentx license.
+The referenced GNU GPL version 3 is included in licenses/GPL-3.0.txt.
+Release source archives include the vendored code and the build instructions.

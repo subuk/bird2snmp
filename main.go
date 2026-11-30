@@ -1,8 +1,8 @@
 package main
 
 import (
+	"context"
 	"log"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -23,25 +23,27 @@ func main() {
 	zone, offset := time.Now().Zone()
 	log.Printf("[DEBUG] local timezone is %s (%+.02fh)", zone, float32(offset)/60/60)
 
-	handler, err := NewBirdBGPHandler(CLI.BirdSock)
-	if err != nil {
-		log.Fatalf("Error initializing BGP handler: %v", err)
+	if CLI.BirdRefreshInterval <= 0 {
+		log.Fatal("--bird-refresh-interval must be positive")
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
-	if err := handler.bgp.register(CLI.SnmpMasterSock, CLI.SnmpPriority, oidBgp); err != nil {
-		log.Fatalf("Error registering SNMP handler: %v", err)
+	handler := &BirdBGPHandler{socket: CLI.BirdSock}
+	if !retry(ctx, "BIRD snapshot", handler.Refresh) {
+		return
 	}
-
-	if err := handler.cisco.register(CLI.SnmpMasterSock, CLI.SnmpPriority, oidCbgpPeer2Table); err != nil {
-		log.Fatalf("Error registering Cisco BGP handler: %v", err)
+	if !retry(ctx, "BGP4-MIB registration", func() error {
+		return handler.bgp.register(CLI.SnmpMasterSock, CLI.SnmpPriority, oidBgp)
+	}) {
+		return
 	}
-
-	log.Printf("[INFO] agentx started, waiting for requests")
-
-	// Set up signal handling for graceful shutdown
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-
+	if !retry(ctx, "Cisco BGP registration", func() error {
+		return handler.cisco.register(CLI.SnmpMasterSock, CLI.SnmpPriority, oidCbgpPeer2Table)
+	}) {
+		return
+	}
+	log.Print("AgentX subtrees registered")
 	ticker := time.NewTicker(CLI.BirdRefreshInterval)
 	defer ticker.Stop()
 
@@ -51,9 +53,24 @@ func main() {
 			if err := handler.Refresh(); err != nil {
 				log.Printf("[ERROR] Failed to refresh BGP data: %v", err)
 			}
-		case sig := <-sigChan:
-			log.Printf("[INFO] Received signal %v, shutting down", sig)
+		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+func retry(ctx context.Context, operation string, run func() error) bool {
+	for ctx.Err() == nil {
+		err := run()
+		if err == nil {
+			return true
+		}
+		log.Printf("%s: %v; retrying", operation, err)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(3 * time.Second):
+		}
+	}
+	return false
 }
